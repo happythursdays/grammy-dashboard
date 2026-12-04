@@ -51,15 +51,14 @@ def page_head(question, answer):
 
 
 def toolbar():
-    left, right = st.columns([3, 2], vertical_alignment="bottom")
-    with left:
-        era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era",
-                       help="Grouped by the year each ceremony was held. A ceremony honors music from the year before.")
-        era = era or "All time"
-    with right:
+    era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era",
+                   help="Grouped by the year each ceremony was held. A ceremony honors music from the year before.")
+    era = era or "All time"
+    chips_col, actions_col = st.columns([1, 1], vertical_alignment="center")
+    with actions_col, st.container(key="actions"):
         a, b, c = st.columns(3)
         with a:
-            with st.popover("More filters", use_container_width=True):
+            with st.popover("Filters", use_container_width=True):
                 category = st.selectbox("Category", CATS, index=CATS.index(choice_param("cat", CATS)))
                 field = st.selectbox("Field", FIELDS, index=FIELDS.index(choice_param("field", FIELDS)))
         st.query_params.update({"era": era, "cat": category, "field": field})
@@ -68,22 +67,23 @@ def toolbar():
                 st.caption("This link opens the dashboard with your current filters.")
                 st.code(st.context.url + "?" + "&".join(f"{k}={quote(str(v))}" for k, v in st.query_params.items()),
                         language=None)
-        return era, category, field, c
+    return era, category, field, chips_col, c
 
 
-era, category, field, dl_slot = toolbar()
-N = noms if era == "All time" else noms[noms["year"] // 10 * 10 == int(era[:4])]
-if category != "All":
-    N = N[N["category"] == category]
-if field != "All":
-    N = N[N["field_group"] == field]
-C = credits[credits["nomination_id"].isin(N["nomination_id"])]
-active = [era if era != "All time" else "1959–2026"] + [x for x in (category, field) if x != "All"]
-st.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in active) + "</div>", unsafe_allow_html=True)
-
-with dl_slot:
-    st.download_button("Download", N.drop(columns=["won", "year", "nominee"]).to_csv(index=False),
-                       "grammy_nominations_filtered.csv", "text/csv", key="download", use_container_width=True)
+def apply_filters():
+    era, category, field, chips_col, dl_slot = toolbar()
+    n = noms if era == "All time" else noms[noms["year"] // 10 * 10 == int(era[:4])]
+    if category != "All":
+        n = n[n["category"] == category]
+    if field != "All":
+        n = n[n["field_group"] == field]
+    active = [era if era != "All time" else "1959–2026"] + [x for x in (category, field) if x != "All"]
+    chips_col.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in active) + "</div>",
+                       unsafe_allow_html=True)
+    with dl_slot:
+        st.download_button("Download", n.drop(columns=["won", "year", "nominee"]).to_csv(index=False),
+                           "grammy_nominations_filtered.csv", "text/csv", key="download", use_container_width=True)
+    return n, credits[credits["nomination_id"].isin(n["nomination_id"])], era
 
 
 def empty_state(text):
@@ -92,7 +92,7 @@ def empty_state(text):
 
 def overview():
     if N.empty:
-        return empty_state("No nominations match these filters. Widen the year range or set Category to All.")
+        return empty_state("No nominations match these filters. Pick another decade or set Category to All.")
     people = people_table(C).sort_values(["wins", "nominations"], ascending=False)
     leaders = people[people["wins"] == people["wins"].max()]
     most_nom = people.sort_values("nominations", ascending=False).iloc[0]
@@ -161,9 +161,12 @@ def big_four():
         plot(box, charts.wins_and_noms(performers))
     with b:
         box = card("bf-sweeps", "Same-night sweeps", "Number of Big Four awards won in one night.")
-        rows = "".join(f'<div class="sweep"><span class="n">{r["awards"]}</span><b>{r["person"]}</b> · {r["year"]}'
-                       f'<small>{r["categories"]}</small></div>' for _, r in sweeps.iterrows())
-        box.markdown(rows or "No sweeps in these years.", unsafe_allow_html=True)
+        rows = [f'<div class="sweep"><span class="n">{r["awards"]}</span><b>{r["person"]}</b> · {r["year"]}'
+                f'<small>{r["categories"]}</small></div>' for _, r in sweeps.iterrows()]
+        box.markdown("".join(rows[:6]) or "No sweeps in this decade.", unsafe_allow_html=True)
+        if len(rows) > 6:
+            with box.expander(f"Show all {len(rows)}"):
+                st.markdown("".join(rows[6:]), unsafe_allow_html=True)
 
     box = card("bf-winners", "Every winner", "Pick a category to see its full history.")
     cat = box.segmented_control("Category", sorted(gf["category"].unique()), default=sorted(gf["category"].unique())[0],
@@ -182,7 +185,7 @@ def behind_the_scenes():
                                 key="role", label_visibility="collapsed") or "engineer/mixer"
     table = people_table(C, [role]).sort_values(["wins", "nominations"], ascending=False)
     if table.empty:
-        return empty_state("No credits for this role with these filters. Try another role or a wider year range.")
+        return empty_state("No credits for this role with these filters. Try another role or another decade.")
     per = credits_per_album(C)
     most = table.sort_values("nominations", ascending=False).iloc[0]
     best = table.iloc[0]
@@ -233,7 +236,7 @@ def never_won():
     group = st.segmented_control("Show", ["Performers", "Behind the scenes"], default="Performers", key="nw-group") or "Performers"
     table = people_table(C, PERFORMER_ROLES if group == "Performers" else CREW_ROLES)
     if table.empty:
-        return empty_state("No names match these filters. Try a wider year range.")
+        return empty_state("No names match these filters. Try another decade.")
     zero = table[table["wins"] == 0].sort_values(["nominations", "last_year"], ascending=False)
     waited = table.dropna(subset=["first_win"]).copy()
     waited["first_win"] = waited["first_win"].astype(int)
@@ -241,7 +244,7 @@ def never_won():
     waited = waited[waited["wait"] > 0].sort_values(["wait", "nominations"], ascending=False)
     first_try = int((table["first_win"] == table["first_year"]).sum())
     if zero.empty or waited.empty:
-        return empty_state("Not enough names in this range to compare. Try a wider year range.")
+        return empty_state("Not enough names in this decade to compare. Try another decade.")
     z, w = zero.iloc[0], waited.iloc[0]
 
     page_head("Who keeps missing out?",
@@ -335,4 +338,6 @@ with st.sidebar:
                 f'<a href="{LICENSE_URL}">CC BY-SA 4.0</a>. Not affiliated with the Recording Academy.</div>',
                 unsafe_allow_html=True)
 
+if pg.url_path != "about":
+    N, C, era = apply_filters()
 pg.run()

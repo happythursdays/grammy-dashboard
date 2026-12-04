@@ -69,7 +69,7 @@ def wins_and_noms(df, label="person", top=10):
     fig.add_bar(y=df[label], x=df["wins"], orientation="h", name="Wins", width=0.45,
                 marker=dict(color=DARK, cornerradius=3), customdata=custom, hovertemplate=hover)
     fig.update_layout(barmode="overlay")
-    fig.update_xaxes(showticklabels=False, showgrid=False, range=[0, df["nominations"].max() * 1.18])
+    fig.update_xaxes(showticklabels=False, showgrid=False, range=[0, df["nominations"].max() * 1.3])
     return _layout(fig, max(280, 28 * len(df) + 60), legend=True)
 
 
