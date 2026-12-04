@@ -109,3 +109,5 @@ button[data-variant="pills"][aria-checked="true"] span, button[data-variant="pil
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-card"]) { height: 100%; }
 [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card"]):last-child { flex: 1 1 auto; }
 [data-testid="stLayoutWrapper"] > [class*="st-key-card"] { height: 100%; }
+.sweep .n.none { background: #f6e3d4; color: #5c1f0e; }
+.sweep .muted { color: #6b5d50; }

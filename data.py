@@ -126,3 +126,14 @@ def big_night(noms, credits):
     night["chance"] = 1 - night["all_miss"]
     out = night.groupby("categories").agg(actual=("won", "mean"), chance=("chance", "mean"), nights=("won", "size"))
     return out.reset_index()
+
+
+def category_leaders(credits, categories):
+    acts = credits[credits["won"] & (credits["credit_role"] == "artist")].drop_duplicates(["person_key", "nomination_id"])
+    wins = acts.groupby(["category_id", "person_key", "person"]).size().rename("wins").reset_index()
+    best = wins[wins["wins"] == wins.groupby("category_id")["wins"].transform("max")]
+    out = best.groupby("category_id").agg(names=("person", list), wins=("wins", "first")).reset_index()
+    order = categories.set_index("category_id")
+    out["category"] = out["category_id"].map(order["category"].str.replace("Best ", ""))
+    out["rank"] = out["category_id"].map({c: i for i, c in enumerate(categories["category_id"])})
+    return out.sort_values("rank")

@@ -6,7 +6,7 @@ import streamlit as st
 
 import charts
 from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, aoty_by_genre, big_night, credits_per_album,
-                  general_sweeps, load, new_artist_later, newcomer_share, people_table)
+                  category_leaders, general_sweeps, load, new_artist_later, newcomer_share, people_table)
 
 DATA_URL = "https://www.kaggle.com/datasets/kaitoland/grammy-awards-nominations-winners-and-credits"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
@@ -163,16 +163,35 @@ def overview():
                       f"{most_nom['wins'] / most_nom['nominations']:.0%} of them into wins. Among the top ten, "
                       f"{rate.iloc[-1]['person']} has the best rate ({rate.iloc[-1]['r']:.0%}).")
     with b:
-        period = "year" if era != "All time" else "decade"
-        d = N.assign(decade=(N["year"] // 10 * 10).astype(str) + "s")
-        pivot = d.pivot_table(index="category_id", columns=period, values="nomination_id", aggfunc="count")
-        pivot = pivot.reindex([c for c in categories["category_id"] if c in pivot.index])
-        pivot.index = pivot.index.map(categories.set_index("category_id")["category"].str.replace("Best ", ""))
-        box = card("heat", f"Nominations by category and {period}", "Darker cells have more nominations. Blank means not awarded that year.")
-        plot(box, charts.heatmap(pivot, "<b>%{y}</b>, %{x}<br>%{z} nominations"))
         if era == "All time":
+            d = N.assign(decade=(N["year"] // 10 * 10).astype(str) + "s")
+            pivot = d.pivot_table(index="category_id", columns="decade", values="nomination_id", aggfunc="count")
+            pivot = pivot.reindex([c for c in categories["category_id"] if c in pivot.index])
+            pivot.index = pivot.index.map(categories.set_index("category_id")["category"].str.replace("Best ", ""))
+            box = card("heat", "Nominations by category and decade", "Darker cells have more nominations. Blank means not awarded yet.")
+            plot(box, charts.heatmap(pivot, "<b>%{y}</b>, %{x}<br>%{z} nominations"))
             takeaway(box, "Until the 1990s only the four general awards existed. The genre album awards arrived between "
                           "1991 and 2005, which is why the field roughly doubled.")
+        else:
+            leaders = category_leaders(C, categories)
+            box = card("leaders", f"Top winner in each category, {era}", "The performer with the most wins in each award this decade, or the latest winner if nobody won twice.")
+            rows = []
+            latest = N[N["won"]].sort_values("year").groupby("category_id")["performing_artists"].last()
+            for _, r in leaders.iterrows():
+                if r["wins"] > 1:
+                    names = " and ".join(r["names"][:2]) + (f" +{len(r['names']) - 2} more" if len(r["names"]) > 2 else "")
+                    rows.append(f'<div class="sweep"><span class="n">{r["wins"]}</span><b>{names}</b><small>{r["category"]}</small></div>')
+                else:
+                    rows.append(f'<div class="sweep"><span class="n none">1</span><span class="muted">No repeat winner. '
+                                f'Latest: {latest.get(r["category_id"], "")}</span><small>{r["category"]}</small></div>')
+            box.markdown("".join(rows) or "No winners in this decade.", unsafe_allow_html=True)
+            repeat = leaders[leaders["wins"] > 1]
+            if repeat.empty:
+                takeaway(box, "No performer won the same award twice this decade. Every category went to someone new each year.")
+            else:
+                top = repeat.sort_values("wins", ascending=False).iloc[0]
+                takeaway(box, f"{len(repeat)} of {len(leaders)} categories had a repeat winner this decade. The strongest hold was "
+                              f"{' and '.join(top['names'][:2])} in {top['category']}, with {top['wins']} wins.")
 
 
 def big_four():
