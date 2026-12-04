@@ -17,7 +17,7 @@ header[data-testid="stHeader"] { background: transparent; height: 2.5rem; }
 [data-testid="stSidebar"] [data-testid="stPopover"] button { background: transparent; border: 1px solid #4a3e36; }
 .brand { padding: .2rem .2rem .9rem; border-bottom: 1px solid #3a302a; margin-bottom: .2rem; }
 .brand b { display: block; font: 700 1.15rem Inter, "Segoe UI", sans-serif; color: #fff; }
-.brand small { font-size: .75rem; color: #b5a593; }
+.brand small { display: block; font-size: .75rem; color: #b5a593; }
 .credit { font-size: .72rem; line-height: 1.5; color: #b5a593; margin-top: 1rem; }
 .credit a { color: #e0c27a !important; }
 
@@ -102,3 +102,10 @@ button[data-variant="pills"][aria-checked="true"] span, button[data-variant="pil
 .takeaway b { display: block; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: #5c1f0e; margin-bottom: .15rem; }
 
 .hint { font-size: .75rem; color: #7a6c5d; margin: -.4rem 0 .6rem; }
+
+.chips { margin: -.2rem 0 .4rem; }
+.hint { margin: -.5rem 0 0; }
+.delta { display: block; font-size: .75rem; font-weight: 600; color: #5c1f0e; margin-bottom: .15rem; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(> [data-testid="stLayoutWrapper"] > [class*="st-key-card"]) { height: 100%; }
+[data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-card"]):last-child { flex: 1 1 auto; }
+[data-testid="stLayoutWrapper"] > [class*="st-key-card"] { height: 100%; }

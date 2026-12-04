@@ -56,12 +56,12 @@ def page_head(question, answer):
 
 
 def toolbar():
-    era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era")
-    st.markdown('<div class="hint">By the year each ceremony was held. A ceremony honors music released the year before.</div>',
-                unsafe_allow_html=True)
-    era = era or "All time"
-    chips_col, actions_col = st.columns([1, 1], vertical_alignment="center")
-    with actions_col, st.container(key="actions"):
+    left, right = st.columns([3, 2], vertical_alignment="top")
+    with left:
+        era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era") or "All time"
+        st.markdown('<div class="hint">By the year each ceremony was held. A ceremony honors music released the year before.</div>',
+                    unsafe_allow_html=True)
+    with right, st.container(key="actions"):
         a, b, c = st.columns(3)
         with a:
             with st.popover("Filters", use_container_width=True):
@@ -73,23 +73,40 @@ def toolbar():
                 st.caption("This link opens the dashboard with your current filters.")
                 st.code(st.context.url + "?" + "&".join(f"{k}={quote(str(v))}" for k, v in st.query_params.items()),
                         language=None)
-    return era, category, field, chips_col, c
+    return era, category, field, c
 
 
-def apply_filters():
-    era, category, field, chips_col, dl_slot = toolbar()
+def filtered(era, category, field):
     n = noms if era == "All time" else noms[noms["year"] // 10 * 10 == int(era[:4])]
     if category != "All":
         n = n[n["category"] == category]
     if field != "All":
         n = n[n["field_group"] == field]
-    active = [era if era != "All time" else "1959–2026"] + [x for x in (category, field) if x != "All"]
-    chips_col.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in active) + "</div>",
-                       unsafe_allow_html=True)
+    return n, credits[credits["nomination_id"].isin(n["nomination_id"])]
+
+
+def apply_filters():
+    era, category, field, dl_slot = toolbar()
+    n, c = filtered(era, category, field)
+    previous = None
+    if era not in ("All time", "1950s"):
+        before = f"{int(era[:4]) - 10}s"
+        previous = (before, *filtered(before, category, field))
+    extra = [x for x in (category, field) if x != "All"]
+    if extra:
+        st.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in extra) + "</div>", unsafe_allow_html=True)
     with dl_slot:
         st.download_button("Download", n.drop(columns=["won", "year", "nominee"]).to_csv(index=False),
                            "grammy_nominations_filtered.csv", "text/csv", key="download", use_container_width=True)
-    return n, credits[credits["nomination_id"].isin(n["nomination_id"])], era
+    return n, c, era, previous
+
+
+def change(now, before, label):
+    if not before:
+        return ""
+    diff = (now - before) / before
+    arrow = "▲" if diff > 0 else "▼" if diff < 0 else "■"
+    return f'<span class="delta">{arrow} {abs(diff):.0%} vs {label}</span>'
 
 
 def empty_state(text):
@@ -114,14 +131,16 @@ def overview():
               f"{most_nom['person']}, with {most_nom['nominations']} nominations.")
 
     last, avg = per_year["n"].iloc[-1], per_year["n"].mean()
+    label, PN, PC = PREV if PREV else ("", None, None)
     kpi_strip([
-        ("Nominations", f"{len(N):,}", f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average",
-         charts.sparkline(per_year["n"])),
-        ("Awards given", f"{int(N['won'].sum()):,}", f"Win rate <b>{N['won'].mean():.0%}</b> of nominations",
-         charts.sparkline(per_year["w"])),
+        ("Nominations", f"{len(N):,}", (change(len(N), len(PN), label) if PREV else "")
+         + f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average", charts.sparkline(per_year["n"])),
+        ("Awards given", f"{int(N['won'].sum()):,}", (change(N["won"].sum(), PN["won"].sum(), label) if PREV else "")
+         + f"Win rate <b>{N['won'].mean():.0%}</b> of nominations", charts.sparkline(per_year["w"])),
         ("Most wins", lead, f"<b>{leaders['wins'].iloc[0]}</b> wins{each}, across every role", ""),
         ("People and acts credited", f"{C['person_key'].nunique():,}",
-         f"<b>{credited.iloc[-1]}</b> at the latest ceremony", charts.sparkline(credited)),
+         (change(C["person_key"].nunique(), PC["person_key"].nunique(), label) if PREV else "")
+         + f"<b>{credited.iloc[-1]}</b> at the latest ceremony", charts.sparkline(credited)),
     ])
 
     box = card("per-year", "Nominations per ceremony",
@@ -170,7 +189,9 @@ def big_four():
               f"{top['person']} has the most Big Four wins, with {top['wins']} from {top['nominations']} nominations. "
               f"{len(sweeps)} performers have won three or more on the same night.")
     kpi_strip([
-        ("Big Four awards", int(gf["won"].sum()), f"From <b>{len(gf):,}</b> nominations", ""),
+        ("Big Four awards", int(gf["won"].sum()),
+         (change(gf["won"].sum(), PREV[1].loc[PREV[1]["category_id"].isin(GENERAL), "won"].sum(), PREV[0]) if PREV else "")
+         + f"From <b>{len(gf):,}</b> nominations", ""),
         ("Same-night sweeps", len(sweeps), "Three or more Big Four wins in one night", ""),
         ("Most Big Four wins", top["person"], f"<b>{top['wins']}</b> of {top['nominations']} nominations", ""),
         ("Nominees per category", f"{size.iloc[-1]:.0f}", f"Up from <b>{size.iloc[0]:.0f}</b> at the first ceremony shown",
@@ -189,7 +210,7 @@ def big_four():
         rows = [f'<div class="sweep"><span class="n">{r["awards"]}</span><b>{r["person"]}</b> · {r["year"]}'
                 f'<small>{r["categories"]}</small></div>' for _, r in sweeps.iterrows()]
         box.markdown("".join(rows[:6]) or "No sweeps in this decade.", unsafe_allow_html=True)
-        if not sweeps.empty:
+        if not sweeps.empty and era == "All time":
             recent = int((sweeps["year"] >= 2000).sum())
             takeaway(box, f"{recent} of the {len(sweeps)} sweeps happened in 2000 or later, even though the Big Four "
                           "now have more nominees to beat.")
@@ -437,7 +458,7 @@ PAGES = {
 pg = st.navigation(PAGES, position="hidden")
 
 with st.sidebar:
-    st.markdown('<div class="brand"><b>Grammy Insights</b><small>68 ceremonies · 10 categories</small></div>',
+    st.markdown('<div class="brand"><b>Grammy Insights</b><small>68 ceremonies · 10 categories</small><small>Data as of Nov 9, 2026</small></div>',
                 unsafe_allow_html=True)
     for section, pages in PAGES.items():
         st.markdown(f'<div class="section">{section}</div>', unsafe_allow_html=True)
@@ -448,6 +469,7 @@ with st.sidebar:
                 f'<a href="{LICENSE_URL}">CC BY-SA 4.0</a>. Not affiliated with the Recording Academy.</div>',
                 unsafe_allow_html=True)
 
+PREV = None
 if pg.url_path not in ("about", "patterns"):
-    N, C, era = apply_filters()
+    N, C, era, PREV = apply_filters()
 pg.run()
