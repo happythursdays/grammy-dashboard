@@ -73,3 +73,7 @@ button[data-variant="segmented_control"][aria-checked="true"] p { color: #fff !i
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] { background: #c9a24b; }
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] p,
 [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] span { color: #1c1714 !important; font-weight: 600; }
+
+[class*="st-key-era"] button { border-radius: 999px; border: 1px solid #e3d8c8; background: #fff; }
+button[data-variant="pills"][aria-checked="true"] { background: #5c1f0e !important; border-color: #5c1f0e !important; }
+button[data-variant="pills"][aria-checked="true"] span, button[data-variant="pills"][aria-checked="true"] p { color: #fff !important; }

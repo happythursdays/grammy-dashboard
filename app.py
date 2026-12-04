@@ -18,16 +18,12 @@ noms, credits, ceremonies, categories = load()
 YEARS = sorted(noms["year"].unique())
 CATS = ["All"] + list(categories["category"])
 FIELDS = ["All", "General Field", "Genre album"]
-
-
-def year_param(name, default):
-    value = st.query_params.get(name, "")
-    return int(value) if value.isdigit() and int(value) in YEARS else default
+ERAS = ["All time"] + [f"{d}s" for d in range(2020, 1949, -10)]
 
 
 def choice_param(name, options):
-    value = st.query_params.get(name, "All")
-    return value if value in options else "All"
+    value = st.query_params.get(name, options[0])
+    return value if value in options else options[0]
 
 
 def kpi_strip(items):
@@ -58,32 +54,32 @@ def page_head(question, answer):
 def toolbar():
     left, right = st.columns([3, 2], vertical_alignment="bottom")
     with left:
-        y0 = year_param("from", YEARS[0])
-        y1 = year_param("to", YEARS[-1])
-        years = st.select_slider("Ceremony years", options=YEARS, value=(min(y0, y1), max(y0, y1)), key="years")
+        era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era",
+                       help="Grouped by the year each ceremony was held. A ceremony honors music from the year before.")
+        era = era or "All time"
     with right:
         a, b, c = st.columns(3)
         with a:
             with st.popover("More filters", use_container_width=True):
                 category = st.selectbox("Category", CATS, index=CATS.index(choice_param("cat", CATS)))
                 field = st.selectbox("Field", FIELDS, index=FIELDS.index(choice_param("field", FIELDS)))
-        st.query_params.update({"from": years[0], "to": years[1], "cat": category, "field": field})
+        st.query_params.update({"era": era, "cat": category, "field": field})
         with b:
             with st.popover("Share", use_container_width=True):
                 st.caption("This link opens the dashboard with your current filters.")
                 st.code(st.context.url + "?" + "&".join(f"{k}={quote(str(v))}" for k, v in st.query_params.items()),
                         language=None)
-        return years, category, field, c
+        return era, category, field, c
 
 
-years, category, field, dl_slot = toolbar()
-N = noms[noms["year"].between(*years)]
+era, category, field, dl_slot = toolbar()
+N = noms if era == "All time" else noms[noms["year"] // 10 * 10 == int(era[:4])]
 if category != "All":
     N = N[N["category"] == category]
 if field != "All":
     N = N[N["field_group"] == field]
 C = credits[credits["nomination_id"].isin(N["nomination_id"])]
-active = [f"{years[0]}–{years[1]}"] + [x for x in (category, field) if x != "All"]
+active = [era if era != "All time" else "1959–2026"] + [x for x in (category, field) if x != "All"]
 st.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in active) + "</div>", unsafe_allow_html=True)
 
 with dl_slot:
@@ -130,11 +126,12 @@ def overview():
                    "Dark bars are wins, light bars are all nominations.")
         plot(box, charts.wins_and_noms(people))
     with b:
+        period = "year" if era != "All time" else "decade"
         d = N.assign(decade=(N["year"] // 10 * 10).astype(str) + "s")
-        pivot = d.pivot_table(index="category_id", columns="decade", values="nomination_id", aggfunc="count")
+        pivot = d.pivot_table(index="category_id", columns=period, values="nomination_id", aggfunc="count")
         pivot = pivot.reindex([c for c in categories["category_id"] if c in pivot.index])
         pivot.index = pivot.index.map(categories.set_index("category_id")["category"].str.replace("Best ", ""))
-        box = card("heat", "Nominations by category and decade", "Darker cells have more nominations. Blank means not awarded yet.")
+        box = card("heat", f"Nominations by category and {period}", "Darker cells have more nominations. Blank means not awarded that year.")
         plot(box, charts.heatmap(pivot, "<b>%{y}</b>, %{x}<br>%{z} nominations"))
 
 
