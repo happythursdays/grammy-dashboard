@@ -1,23 +1,31 @@
-# Who Wins the Grammys?
+# Grammy Insights: Who Wins the Grammys?
 
 An interactive dashboard of 68 Grammy ceremonies (1959–2026) across the ten biggest categories: Album, Record and Song of the Year, Best New Artist, and six genre album awards.
 
-**Live dashboard:** _link coming soon_
+**Live dashboard:** [grammy-dashboard-anrmmy7rvm3zwkpdasjseq.streamlit.app](https://grammy-dashboard-anrmmy7rvm3zwkpdasjseq.streamlit.app)
 
 ## What it shows
 
-Each page answers one question, with the answer written at the top.
+Each page asks one question and answers it at the top, with a short takeaway under every chart.
 
 - **Who wins:** the biggest winners across every role, and how the field has grown
 - **The Big Four:** top performers, same-night sweeps, and every winner by year
 - **Behind the scenes:** the producers, engineers, mastering engineers and songwriters behind the nominees
 - **Still waiting:** the most-nominated names without a win, and the longest waits for a first win
-- **Explore nominations:** a searchable table of every nomination
+- **What the data says:** four patterns across all 68 ceremonies
+- **Explore nominations:** a searchable table of every nomination, with a winners-only view
 - **About the data:** sources, license, and how special cases are counted
 
-The year filter and the extra filters apply to every page. Filters are saved in the link, so a filtered view can be shared, and the filtered data can be downloaded as a CSV.
+Pick a decade to focus on it. The cards then compare it with the decade before. Category and field filters sit under Filters. Every filtered view can be shared as a link or downloaded as a CSV. The layout works on desktop, tablet and phone.
 
-One finding: the most-nominated person in these categories isn't a performer. It's mix engineer Serban Ghenea, with 43 nominations.
+## Findings
+
+- **Rap albums rarely win Album of the Year.** Since 1995, 24 rap albums have been nominated and 1 won. Pop and rock nominees win about 20% of the time.
+- **The Best New Artist curse doesn't hold up.** 65% of winners were nominated again later, against 35% of the nominees who lost.
+- **Fewer awards go to first-time nominees.** About 71% of performer wins in the 1970s and 80s, about 41% since the 1990s.
+- **The most-nominated person isn't a performer.** It's mix engineer Serban Ghenea, with 43 nominations.
+
+These describe what happened, not why, and only cover the ten categories in the dataset.
 
 ## Built with
 
