@@ -12,7 +12,7 @@ HEAT = ["#fbeee2", "#f0cfb5", "#d98a5f", "#a8461f", "#5c1f0e"]
 
 def sparkline(values, width=120, height=34, color="#5c1f0e"):
     v = [float(x) for x in values]
-    if len(v) < 2:
+    if len(v) < 5 or max(v) == min(v):
         return ""
     lo, hi = min(v), max(v)
     span = (hi - lo) or 1

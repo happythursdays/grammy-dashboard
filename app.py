@@ -105,8 +105,19 @@ def change(now, before, label):
     if not before:
         return ""
     diff = (now - before) / before
-    arrow = "▲" if diff > 0 else "▼" if diff < 0 else "■"
-    return f'<span class="delta">{arrow} {abs(diff):.0%} vs {label}</span>'
+    arrow = "▲" if diff > 0.005 else "▼" if diff < -0.005 else "■"
+    return f'<span class="delta">{arrow} {abs(diff):.0%} per ceremony vs {label}</span>'
+
+
+def per_ceremony(frame, column=None):
+    ceremonies_held = frame["ceremony_number"].nunique()
+    total = len(frame) if column is None else frame[column].sum()
+    return total / ceremonies_held if ceremonies_held else 0
+
+
+CREDIT_RULE_NOTE = ("People credited jumps at the 2022 and 2023 ceremonies. For those two years, Album of the Year "
+                    "nominations went to everyone who worked on a nominated album. From 2024, a person needed at least "
+                    "20% of the album's playing time.")
 
 
 def empty_state(text):
@@ -132,16 +143,21 @@ def overview():
 
     last, avg = per_year["n"].iloc[-1], per_year["n"].mean()
     label, PN, PC = PREV if PREV else ("", None, None)
+    held = N["ceremony_number"].nunique()
+    so_far = f" ({held} ceremonies so far)" if era == "2020s" else ""
     kpi_strip([
-        ("Nominations", f"{len(N):,}", (change(len(N), len(PN), label) if PREV else "")
-         + f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average", charts.sparkline(per_year["n"])),
-        ("Awards given", f"{int(N['won'].sum()):,}", (change(N["won"].sum(), PN["won"].sum(), label) if PREV else "")
+        ("Nominations", f"{len(N):,}", (change(per_ceremony(N), per_ceremony(PN), label) if PREV else "")
+         + f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average{so_far}", charts.sparkline(per_year["n"])),
+        ("Awards given", f"{int(N['won'].sum()):,}",
+         (change(per_ceremony(N, "won"), per_ceremony(PN, "won"), label) if PREV else "")
          + f"Win rate <b>{N['won'].mean():.0%}</b> of nominations", charts.sparkline(per_year["w"])),
         ("Most wins", lead, f"<b>{leaders['wins'].iloc[0]}</b> wins{each}, across every role", ""),
         ("People and acts credited", f"{C['person_key'].nunique():,}",
-         (change(C["person_key"].nunique(), PC["person_key"].nunique(), label) if PREV else "")
+         (change(credited.mean(), PC.groupby("year")["person_key"].nunique().mean(), label) if PREV else "")
          + f"<b>{credited.iloc[-1]}</b> at the latest ceremony", charts.sparkline(credited)),
     ])
+    if N["ceremony_number"].isin([64, 65]).any():
+        st.caption(CREDIT_RULE_NOTE)
 
     box = card("per-year", "Nominations per ceremony",
                "The field grows when genre awards are added (1990s) and the Big Four take more nominees (2019 on).")
@@ -209,7 +225,8 @@ def big_four():
               f"{len(sweeps)} performers have won three or more on the same night.")
     kpi_strip([
         ("Big Four awards", int(gf["won"].sum()),
-         (change(gf["won"].sum(), PREV[1].loc[PREV[1]["category_id"].isin(GENERAL), "won"].sum(), PREV[0]) if PREV else "")
+         (change(per_ceremony(gf, "won"), per_ceremony(PREV[1][PREV[1]["category_id"].isin(GENERAL)], "won"), PREV[0])
+          if PREV else "")
          + f"From <b>{len(gf):,}</b> nominations", ""),
         ("Same-night sweeps", len(sweeps), "Three or more Big Four wins in one night", ""),
         ("Most Big Four wins", top["person"], f"<b>{top['wins']}</b> of {top['nominations']} nominations", ""),
@@ -241,10 +258,12 @@ def big_four():
     cat = box.segmented_control("Category", sorted(gf["category"].unique()), default=sorted(gf["category"].unique())[0],
                                 key="bf-cat", label_visibility="collapsed") or sorted(gf["category"].unique())[0]
     w = gf[(gf["category"] == cat) & gf["won"]].sort_values("year", ascending=False)
+    w = w.assign(year=w["year"].astype(str))
     columns = ["year", "nominee"] if cat == "Best New Artist" else ["year", "nominee", "performing_artists"]
-    box.dataframe(w[columns], hide_index=True, use_container_width=True, height=300,
-                  column_config={"year": st.column_config.NumberColumn("Year", format="%d", width="small"),
-                                 "nominee": "Winner", "performing_artists": "Performed by"})
+    box.dataframe(w[columns], hide_index=True, use_container_width=True, height=min(300, 35 * (len(w) + 1) + 3),
+                  column_config={"year": st.column_config.TextColumn("Year", width="small"),
+                                 "nominee": st.column_config.TextColumn("Winner", width="large"),
+                                 "performing_artists": st.column_config.TextColumn("Performed by", width="large")})
 
 
 def behind_the_scenes():
@@ -297,6 +316,8 @@ def behind_the_scenes():
             if len(per) > 1:
                 takeaway(box, f"An album nominee in the {per['decade'].iloc[-1]} credits a median of {per['people'].iloc[-1]:.0f} people, "
                               f"against {per['people'].iloc[0]:.0f} in the {per['decade'].iloc[0]}. Album of the Year is now a team award.")
+            if C["ceremony_number"].isin([64, 65]).any():
+                box.caption(CREDIT_RULE_NOTE)
 
     with st.expander(f"See all {len(table):,} {ROLE_LABELS[role].lower()}"):
         t = table.assign(rate=table["wins"] / table["nominations"])
@@ -428,12 +449,15 @@ def explore():
 
     noun = "nomination" if len(view) == 1 else "nominations"
     st.caption(f"{len(view):,} {noun}, {int(view['won'].sum()):,} won")
-    view = view.assign(result=view["result"].map(RESULT_LABELS).fillna(view["result"]))
+    view = view.assign(result=view["result"].map(RESULT_LABELS).fillna(view["result"]), year_text=view["year"].astype(str))
     st.dataframe(view.sort_values(["year", "category_id", "nominee_order"], ascending=[False, True, True])[
-        ["year", "category", "nominee", "performing_artists", "result"]],
+        ["year_text", "category", "nominee", "performing_artists", "result"]],
         hide_index=True, use_container_width=True, height=min(560, 35 * (len(view) + 1) + 3),
-        column_config={"year": st.column_config.NumberColumn("Year", format="%d", width="small"), "category": "Category",
-                       "nominee": "Nominee", "performing_artists": "Performed by", "result": "Result"})
+        column_config={"year_text": st.column_config.TextColumn("Year", width="small"),
+                       "category": st.column_config.TextColumn("Category", width="medium"),
+                       "nominee": st.column_config.TextColumn("Nominee", width="large"),
+                       "performing_artists": st.column_config.TextColumn("Performed by", width="medium"),
+                       "result": st.column_config.TextColumn("Result", width="small")})
 
 
 def about():
