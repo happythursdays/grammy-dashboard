@@ -356,21 +356,43 @@ def patterns():
                       f"That's only {int(four['nights'])} cases, so treat it as a hint, not a rule.")
 
 
+def plain(text):
+    text = text.fillna("").str.replace("[’‘]", "'", regex=True).str.replace("[“”]", '"', regex=True)
+    return text.str.normalize("NFKD").str.encode("ascii", "ignore").str.decode("ascii").str.lower()
+
+
+RESULT_LABELS = {"won": "Won", "nominated": "Nominated", "won_revoked": "Won, later revoked", "withdrawn": "Withdrawn"}
+
+
 def explore():
-    page_head("Explore every nomination", "Search and sort the full list. The filters at the top still apply.")
-    q = st.text_input("Search", placeholder="Artist, album, song or person", label_visibility="collapsed")
+    page_head("Explore every nomination", "Search by title or name, or show only the winners. The filters at the top still apply.")
+    search_col, result_col = st.columns([3, 2], vertical_alignment="bottom")
+    q = search_col.text_input("Search", placeholder="Search an artist, album, song, producer or year").strip()
+    shown = result_col.segmented_control("Show", ["All", "Winners", "Not winners"], default="All", key="ex-result") or "All"
+
     view = N.copy()
-    if q:
-        hit = view["nominee"].str.contains(q, case=False, na=False) | view["performing_artists"].str.contains(q, case=False, na=False)
-        people_hit = C[C["person"].str.contains(q, case=False, na=False)]["nomination_id"]
-        view = view[hit | view["nomination_id"].isin(people_hit)]
+    if shown == "Winners":
+        view = view[view["won"]]
+    elif shown == "Not winners":
+        view = view[~view["won"]]
+    if q.isdigit():
+        view = view[view["year"] == int(q)]
+    elif q:
+        q = plain(pd.Series([q])).iloc[0]
+        in_titles = (plain(view["nominee"]).str.contains(q, regex=False)
+                     | plain(view["performing_artists"]).str.contains(q, regex=False))
+        in_credits = C[plain(C["person"]).str.contains(q, regex=False)]["nomination_id"]
+        view = view[in_titles | view["nomination_id"].isin(in_credits)]
     if view.empty:
-        return empty_state(f"No nominations match “{q}”. Check the spelling or clear the search.")
-    st.caption(f"{len(view):,} nominations")
+        return empty_state("Nothing matches that search. Check the spelling, or set Show to All.")
+
+    noun = "nomination" if len(view) == 1 else "nominations"
+    st.caption(f"{len(view):,} {noun}, {int(view['won'].sum()):,} won")
+    view = view.assign(result=view["result"].map(RESULT_LABELS).fillna(view["result"]))
     st.dataframe(view.sort_values(["year", "category_id", "nominee_order"], ascending=[False, True, True])[
         ["year", "category", "nominee", "performing_artists", "result"]],
-        hide_index=True, use_container_width=True, height=560,
-        column_config={"year": st.column_config.NumberColumn("Year", format="%d"), "category": "Category",
+        hide_index=True, use_container_width=True, height=min(560, 35 * (len(view) + 1) + 3),
+        column_config={"year": st.column_config.NumberColumn("Year", format="%d", width="small"), "category": "Category",
                        "nominee": "Nominee", "performing_artists": "Performed by", "result": "Result"})
 
 
