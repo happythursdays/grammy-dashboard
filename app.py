@@ -7,7 +7,6 @@ import charts
 from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, credits_per_album,
                   general_sweeps, load, people_table)
 
-FEEDBACK_EMAIL = ""
 DATA_URL = "https://www.kaggle.com/datasets/kaitoland/grammy-awards-nominations-winners-and-credits"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 
@@ -332,16 +331,6 @@ with st.sidebar:
         for p in pages:
             st.page_link(p, label=p.title)
     st.markdown('<div class="gap"></div>', unsafe_allow_html=True)
-    with st.popover("Send feedback", use_container_width=True):
-        who = st.text_input("Your name (optional)")
-        msg = st.text_area("What did you notice?")
-        body = f"From: {who or 'Anonymous'}\nPage: {pg.title}\nFilters: {', '.join(active)}\n\n{msg}"
-        if FEEDBACK_EMAIL:
-            st.link_button("Send by email", f"mailto:{FEEDBACK_EMAIL}?subject={quote('Grammy dashboard feedback')}&body={quote(body)}",
-                           use_container_width=True)
-        else:
-            st.caption("Copy this and send it my way:")
-            st.code(body, language=None)
     st.markdown(f'<div class="credit">Data: <a href="{DATA_URL}">kaitoland on Kaggle</a>, from Wikipedia and Wikidata. '
                 f'<a href="{LICENSE_URL}">CC BY-SA 4.0</a>. Not affiliated with the Recording Academy.</div>',
                 unsafe_allow_html=True)
