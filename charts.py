@@ -105,3 +105,51 @@ def heatmap(pivot, hover, height=330):
     fig.update_yaxes(autorange="reversed", showgrid=False)
     fig.update_xaxes(side="top", showgrid=False)
     return _layout(fig, height)
+
+
+def rate_bars(df, label, highlight, height=300):
+    df = df.iloc[::-1]
+    colors = [DARK if x == highlight else LIGHT for x in df[label]]
+    text = [f"{w} of {n} ({r:.0%})" for w, n, r in zip(df["wins"], df["nominations"], df["rate"])]
+    fig = go.Figure(go.Bar(
+        y=df[label], x=df["rate"], orientation="h", marker=dict(color=colors, cornerradius=3),
+        text=text, textposition="outside", cliponaxis=False, textfont=dict(color=INK, size=11),
+        hovertemplate="<b>%{y}</b><br>%{text} won Album of the Year<extra></extra>",
+    ))
+    fig.update_xaxes(showticklabels=False, showgrid=False, range=[0, df["rate"].max() * 1.45])
+    return _layout(fig, height)
+
+
+def paired_bars(categories, first, second, names, height=280):
+    fig = go.Figure()
+    for values, name, color in [(first, names[0], DARK), (second, names[1], LIGHT)]:
+        fig.add_bar(x=categories, y=values, name=name, marker=dict(color=color, cornerradius=3),
+                    text=[f"{v:.0%}" for v in values], textposition="outside", textfont=dict(color=INK, size=12),
+                    cliponaxis=False, hovertemplate="<b>%{x}</b><br>" + name + ": %{y:.0%}<extra></extra>")
+    fig.update_layout(barmode="group", bargap=0.35, bargroupgap=0.08)
+    fig.update_yaxes(tickformat=".0%", range=[0, max(max(first), max(second)) * 1.25])
+    return _layout(fig, height, legend=True)
+
+
+def percent_line(x, y, hover, height=260):
+    fig = go.Figure(go.Scatter(
+        x=x, y=y, mode="lines+markers+text", text=[f"{v:.0%}" for v in y], textposition="top center",
+        textfont=dict(size=12, color=INK), line=dict(color=DARK, width=2),
+        marker=dict(size=9, color=DARK, line=dict(color="white", width=2)), hovertemplate=hover + "<extra></extra>",
+    ))
+    fig.update_yaxes(tickformat=".0%", range=[0, 1])
+    return _layout(fig, height)
+
+
+def actual_vs_chance(df, height=280):
+    labels = [f"{k} {'category' if k == 1 else 'categories'}" for k in df["categories"]]
+    fig = go.Figure()
+    fig.add_bar(x=labels, y=df["actual"], name="Actually won at least one", marker=dict(color=DARK, cornerradius=3),
+                text=[f"{v:.0%}" for v in df["actual"]], textposition="inside", insidetextanchor="start",
+                textfont=dict(color="white", size=12), customdata=df["nights"],
+                hovertemplate="<b>%{x}</b><br>Won at least one: %{y:.0%}<br>%{customdata} nominee nights<extra></extra>")
+    fig.add_scatter(x=labels, y=df["chance"], name="Expected by chance", mode="markers",
+                    marker=dict(symbol="line-ew", size=40, color="#c9a24b", line=dict(color="#c9a24b", width=4)),
+                    hovertemplate="<b>%{x}</b><br>Expected by chance: %{y:.0%}<extra></extra>")
+    fig.update_yaxes(tickformat=".0%", range=[0, 1])
+    return _layout(fig, height, legend=True)

@@ -1,11 +1,12 @@
 from pathlib import Path
 from urllib.parse import quote
 
+import pandas as pd
 import streamlit as st
 
 import charts
-from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, credits_per_album,
-                  general_sweeps, load, people_table)
+from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, aoty_by_genre, big_night, credits_per_album,
+                  general_sweeps, load, new_artist_later, newcomer_share, people_table)
 
 DATA_URL = "https://www.kaggle.com/datasets/kaitoland/grammy-awards-nominations-winners-and-credits"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
@@ -42,6 +43,10 @@ def card(key, title, note=None):
     return box
 
 
+def takeaway(box, text):
+    box.markdown(f'<div class="takeaway"><b>Takeaway</b>{text}</div>', unsafe_allow_html=True)
+
+
 def plot(box, fig):
     box.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
@@ -51,8 +56,9 @@ def page_head(question, answer):
 
 
 def toolbar():
-    era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era",
-                   help="Grouped by the year each ceremony was held. A ceremony honors music from the year before.")
+    era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era")
+    st.markdown('<div class="hint">By the year each ceremony was held. A ceremony honors music released the year before.</div>',
+                unsafe_allow_html=True)
     era = era or "All time"
     chips_col, actions_col = st.columns([1, 1], vertical_alignment="center")
     with actions_col, st.container(key="actions"):
@@ -96,12 +102,15 @@ def overview():
     people = people_table(C).sort_values(["wins", "nominations"], ascending=False)
     leaders = people[people["wins"] == people["wins"].max()]
     most_nom = people.sort_values("nominations", ascending=False).iloc[0]
-    per_year = N.groupby("year", as_index=False).agg(n=("nomination_id", "size"), w=("won", "sum"))
+    per_year = N.groupby("ceremony_number", as_index=False).agg(n=("nomination_id", "size"), w=("won", "sum"))
+    per_year = per_year.merge(ceremonies[["ceremony_number", "ceremony_date", "ceremony_year"]], on="ceremony_number")
+    per_year["year"] = per_year["ceremony_year"]
     credited = C.groupby("year")["person_key"].nunique()
     lead = " and ".join(leaders["person"].head(2))
+    verb, each = ("lead", " each") if len(leaders) > 1 else ("leads", "")
 
     page_head("Who wins the Grammys?",
-              f"{lead} lead with {leaders['wins'].iloc[0]} wins each. The most-nominated name is "
+              f"{lead} {verb} with {leaders['wins'].iloc[0]} wins{each}. The most-nominated name is "
               f"{most_nom['person']}, with {most_nom['nominations']} nominations.")
 
     last, avg = per_year["n"].iloc[-1], per_year["n"].mean()
@@ -110,20 +119,30 @@ def overview():
          charts.sparkline(per_year["n"])),
         ("Awards given", f"{int(N['won'].sum()):,}", f"Win rate <b>{N['won'].mean():.0%}</b> of nominations",
          charts.sparkline(per_year["w"])),
-        ("Most wins", lead, f"<b>{leaders['wins'].iloc[0]}</b> wins each, across every role", ""),
+        ("Most wins", lead, f"<b>{leaders['wins'].iloc[0]}</b> wins{each}, across every role", ""),
         ("People and acts credited", f"{C['person_key'].nunique():,}",
          f"<b>{credited.iloc[-1]}</b> at the latest ceremony", charts.sparkline(credited)),
     ])
 
     box = card("per-year", "Nominations per ceremony",
                "The field grows when genre awards are added (1990s) and the Big Four take more nominees (2019 on).")
-    plot(box, charts.columns(per_year["year"], per_year["n"], "<b>%{x}</b><br>%{y} nominations", labels=False, height=250))
+    plot(box, charts.columns(pd.to_datetime(per_year["ceremony_date"]), per_year["n"], "<b>%{x|%b %Y}</b><br>%{y} nominations",
+                             labels=False, height=250))
+    first, last = per_year.iloc[0], per_year.iloc[-1]
+    if last["n"] > first["n"]:
+        takeaway(box, f"The {last['year']} ceremony had {last['n']} nominations in these categories, "
+                      f"{last['n'] / first['n']:.1f} times as many as the first ceremony shown ({first['year']}). More nominees means each one has a smaller chance of winning.")
 
     a, b = st.columns([1, 1])
     with a:
         box = card("top-all", "Most wins, counting every role",
                    "Dark bars are wins, light bars are all nominations.")
         plot(box, charts.wins_and_noms(people))
+        rate = people.head(10)
+        rate = rate.assign(r=rate["wins"] / rate["nominations"]).sort_values("r")
+        takeaway(box, f"{most_nom['person']} has the most nominations ({most_nom['nominations']}) but turned "
+                      f"{most_nom['wins'] / most_nom['nominations']:.0%} of them into wins. Among the top ten, "
+                      f"{rate.iloc[-1]['person']} has the best rate ({rate.iloc[-1]['r']:.0%}).")
     with b:
         period = "year" if era != "All time" else "decade"
         d = N.assign(decade=(N["year"] // 10 * 10).astype(str) + "s")
@@ -132,6 +151,9 @@ def overview():
         pivot.index = pivot.index.map(categories.set_index("category_id")["category"].str.replace("Best ", ""))
         box = card("heat", f"Nominations by category and {period}", "Darker cells have more nominations. Blank means not awarded that year.")
         plot(box, charts.heatmap(pivot, "<b>%{y}</b>, %{x}<br>%{z} nominations"))
+        if era == "All time":
+            takeaway(box, "Until the 1990s only the four general awards existed. The genre album awards arrived between "
+                          "1991 and 2005, which is why the field roughly doubled.")
 
 
 def big_four():
@@ -159,11 +181,18 @@ def big_four():
     with a:
         box = card("bf-top", "Top performers in the Big Four", "Dark bars are wins, light bars are all nominations.")
         plot(box, charts.wins_and_noms(performers))
+        avg = performers["wins"].sum() / performers["nominations"].sum()
+        takeaway(box, f"A typical Big Four nomination wins {avg:.0%} of the time. {top['person']} won "
+                      f"{top['wins'] / top['nominations']:.0%} of theirs.")
     with b:
         box = card("bf-sweeps", "Same-night sweeps", "Number of Big Four awards won in one night.")
         rows = [f'<div class="sweep"><span class="n">{r["awards"]}</span><b>{r["person"]}</b> · {r["year"]}'
                 f'<small>{r["categories"]}</small></div>' for _, r in sweeps.iterrows()]
         box.markdown("".join(rows[:6]) or "No sweeps in this decade.", unsafe_allow_html=True)
+        if not sweeps.empty:
+            recent = int((sweeps["year"] >= 2000).sum())
+            takeaway(box, f"{recent} of the {len(sweeps)} sweeps happened in 2000 or later, even though the Big Four "
+                          "now have more nominees to beat.")
         if len(rows) > 6:
             with box.expander(f"Show all {len(rows)}"):
                 st.markdown("".join(rows[6:]), unsafe_allow_html=True)
@@ -172,8 +201,9 @@ def big_four():
     cat = box.segmented_control("Category", sorted(gf["category"].unique()), default=sorted(gf["category"].unique())[0],
                                 key="bf-cat", label_visibility="collapsed") or sorted(gf["category"].unique())[0]
     w = gf[(gf["category"] == cat) & gf["won"]].sort_values("year", ascending=False)
-    box.dataframe(w[["year", "nominee", "performing_artists"]], hide_index=True, use_container_width=True, height=300,
-                  column_config={"year": st.column_config.NumberColumn("Year", format="%d"),
+    columns = ["year", "nominee"] if cat == "Best New Artist" else ["year", "nominee", "performing_artists"]
+    box.dataframe(w[columns], hide_index=True, use_container_width=True, height=300,
+                  column_config={"year": st.column_config.NumberColumn("Year", format="%d", width="small"),
                                  "nominee": "Winner", "performing_artists": "Performed by"})
 
 
@@ -216,11 +246,17 @@ def behind_the_scenes():
     with a:
         box = card("bts-top", f"{ROLE_LABELS[role]} with the most wins", "Dark bars are wins, light bars are all nominations.")
         plot(box, charts.wins_and_noms(table))
+        never = (table["wins"] == 0).mean()
+        takeaway(box, f"{never:.0%} of credited {ROLE_LABELS[role].lower()} have never won in these categories. "
+                      "A few names collect most of the awards.")
     with b:
         box = card("bts-album", "More names on every album",
                    "Median people credited per Album of the Year nominee. Bigger teams and credit rule changes both play a part.")
         if not per.empty:
             plot(box, charts.columns(per["decade"], per["people"].round(0), "<b>%{x}</b><br>Median %{y:.0f} names", height=300))
+            if len(per) > 1:
+                takeaway(box, f"An album nominee in the {per['decade'].iloc[-1]} credits a median of {per['people'].iloc[-1]:.0f} people, "
+                              f"against {per['people'].iloc[0]:.0f} in the {per['decade'].iloc[0]}. Album of the Year is now a team award.")
 
     with st.expander(f"See all {len(table):,} {ROLE_LABELS[role].lower()}"):
         t = table.assign(rate=table["wins"] / table["nominations"])
@@ -263,10 +299,61 @@ def never_won():
     with a:
         box = card("nw-zero", "Most nominations without a win")
         plot(box, charts.hbar(zero, "person", "nominations", "<b>%{y}</b><br>%{x} nominations, no wins"))
+        active = int((zero.head(10)["last_year"] >= 2020).sum())
+        takeaway(box, f"{active} of these ten were nominated in 2020 or later, so their wait may not be over.")
     with b:
         box = card("nw-wait", "The longest waits", "Years from a first nomination to a first win.")
         plot(box, charts.hbar(waited[["person", "wait", "first_year", "first_win"]], "person", "wait",
                               "<b>%{y}</b><br>First nominated %{customdata[2]}, first win %{customdata[3]}<br>%{x} years"))
+        takeaway(box, f"For winners who didn't win at their first nomination, the median wait was "
+                      f"{waited['wait'].median():.0f} years. Waits of 20 years or more, like these, are rare.")
+
+
+def patterns():
+    page_head("What the data says",
+              "Four patterns across 68 ceremonies. They describe what happened, not why, and only cover these ten categories.")
+    genre = aoty_by_genre(noms)
+    rap = genre[genre["genre"] == "Rap"].iloc[0]
+    later = new_artist_later(noms, credits)
+    newcomers = newcomer_share(credits)
+    night = big_night(noms, credits)
+    four = night[night["categories"] == 4].iloc[0]
+
+    a, b = st.columns(2)
+    with a:
+        box = card("p-rap", "Rap albums rarely win Album of the Year",
+                   "Album of the Year nominees since 1995, grouped by the genre album award they were also nominated for.")
+        plot(box, charts.rate_bars(genre, "genre", "Rap"))
+        takeaway(box, f"{rap['nominations']} rap albums have been nominated for Album of the Year and {rap['wins']} won, "
+                      f"a {rap['rate']:.0%} rate. At the roughly 20% rate of pop and rock, about "
+                      f"{rap['nominations'] * 0.2:.0f} wins would be expected. The data can't say whether voters, "
+                      "campaigns or something else explains the gap.")
+    with b:
+        box = card("p-bna", "The Best New Artist curse doesn't hold up",
+                   "What happened after a Best New Artist nomination, in any of the ten categories.")
+        plot(box, charts.paired_bars(["Nominated again", "Won again"],
+                                     [later.loc[True, "nominated_again"], later.loc[True, "won_again"]],
+                                     [later.loc[False, "nominated_again"], later.loc[False, "won_again"]],
+                                     ["Best New Artist winners", "Nominees who lost"]))
+        takeaway(box, f"{later.loc[True, 'nominated_again']:.0%} of winners came back with another nomination, "
+                      f"against {later.loc[False, 'nominated_again']:.0%} of the acts who lost. Winning was followed by "
+                      "more success, not less. Winners may simply have been stronger acts to begin with.")
+
+    a, b = st.columns(2)
+    with a:
+        box = card("p-new", "Fewer awards go to first-time nominees",
+                   "Share of performer wins that came at the act's first nomination in these categories, by decade.")
+        plot(box, charts.percent_line(newcomers["decade"], newcomers["newcomer"], "<b>%{x}</b><br>%{y:.0%} first-timers"))
+        takeaway(box, f"In the 1970s and 80s, about {newcomers['newcomer'].iloc[:2].mean():.0%} of performer wins went to "
+                      f"first-time nominees. Since the 1990s it has been closer to {newcomers['newcomer'].iloc[2:].mean():.0%}. "
+                      "Part of this is the 1990s genre awards, which established acts tend to win.")
+    with b:
+        box = card("p-night", "A big night only snowballs at the very top",
+                   "Chance of winning at least one Big Four award, by how many of the four a performer was nominated in that night.")
+        plot(box, charts.actual_vs_chance(night))
+        takeaway(box, f"Up to three nominations, performers win about as often as chance predicts. Nominated in all four, "
+                      f"they won at least one {four['actual']:.0%} of the time against {four['chance']:.0%} by chance. "
+                      f"That's only {int(four['nights'])} cases, so treat it as a hint, not a rule.")
 
 
 def explore():
@@ -318,6 +405,7 @@ PAGES = {
         st.Page(big_four, title="The Big Four", url_path="big-four"),
         st.Page(behind_the_scenes, title="Behind the scenes", url_path="behind-the-scenes"),
         st.Page(never_won, title="Still waiting", url_path="still-waiting"),
+        st.Page(patterns, title="What the data says", url_path="patterns"),
     ],
     "Data": [
         st.Page(explore, title="Explore nominations", url_path="explore"),
@@ -338,6 +426,6 @@ with st.sidebar:
                 f'<a href="{LICENSE_URL}">CC BY-SA 4.0</a>. Not affiliated with the Recording Academy.</div>',
                 unsafe_allow_html=True)
 
-if pg.url_path != "about":
+if pg.url_path not in ("about", "patterns"):
     N, C, era = apply_filters()
 pg.run()

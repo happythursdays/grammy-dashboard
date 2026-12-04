@@ -31,8 +31,10 @@ header[data-testid="stHeader"] { background: transparent; height: 2.5rem; }
 .strip .cell { padding: 1rem 1.2rem; border-left: 1px solid #f0e7db; min-width: 0; }
 .strip .cell:first-child { border-left: none; }
 .strip .label { font-size: .75rem; font-weight: 600; color: #7a6c5d; text-transform: uppercase; letter-spacing: .04em; }
-.strip .row { display: flex; align-items: flex-end; justify-content: space-between; gap: .6rem; margin: .3rem 0 .35rem; }
-.strip .value { font: 700 1.7rem/1.15 Inter, "Segoe UI", sans-serif; color: #1c1714; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.strip .row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .3rem .6rem; margin: .3rem 0 .35rem; }
+.strip .value { font: 700 1.7rem/1.15 Inter, "Segoe UI", sans-serif; color: #1c1714; flex: 0 0 auto; max-width: 100%; overflow-wrap: anywhere; }
+.strip .spark { flex: 1 1 90px; max-width: 140px; }
+.strip .spark svg { width: 100%; height: auto; display: block; }
 .strip .context { font-size: .78rem; color: #6b5d50; }
 .strip .context b { color: #5c1f0e; }
 
@@ -65,7 +67,7 @@ button[data-variant="segmented_control"][aria-checked="true"] p { color: #fff !i
 @media (max-width: 600px) {
   .strip .row { flex-direction: column; align-items: flex-start; }
   .strip .value { font-size: 1.35rem; white-space: normal; }
-  .strip .spark svg { width: 100%; }
+  .strip .spark { flex: none; width: 100%; max-width: 160px; }
 }
 
 .section { color: #9c8c79; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 1rem 0 .3rem .2rem; }
@@ -95,3 +97,8 @@ button[data-variant="pills"][aria-checked="true"] span, button[data-variant="pil
   .block-container { padding-top: 3.2rem !important; }
   [data-testid="stSidebar"] { min-width: 80vw !important; max-width: 80vw !important; }
 }
+
+.takeaway { border-top: 1px solid #f0e7db; margin-top: .3rem; padding: .7rem 0 .4rem; font-size: .88rem; line-height: 1.5; color: #3d3129; }
+.takeaway b { display: block; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: #5c1f0e; margin-bottom: .15rem; }
+
+.hint { font-size: .75rem; color: #7a6c5d; margin: -.4rem 0 .6rem; }
