@@ -11,7 +11,7 @@ from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, aoty_by_gen
 DATA_URL = "https://www.kaggle.com/datasets/kaitoland/grammy-awards-nominations-winners-and-credits"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 
-st.set_page_config(page_title="Grammy Insights", layout="wide")
+st.set_page_config(page_title="Grammy Insights", layout="wide", initial_sidebar_state="collapsed")
 st.markdown(f"<style>{(Path(__file__).parent / 'styles.css').read_text()}</style>", unsafe_allow_html=True)
 
 noms, credits, ceremonies, categories = load()
@@ -499,20 +499,34 @@ PAGES = {
     ],
 }
 pg = st.navigation(PAGES, position="hidden")
+ALL_PAGES = [p for pages in PAGES.values() for p in pages]
+SHORT = {"Explore nominations": "Explore", "About the data": "About"}
 
-with st.sidebar:
-    st.markdown('<div class="brand"><b>Grammy Insights</b><small>68 ceremonies · 10 categories</small><small>Data as of Nov 9, 2026</small></div>',
-                unsafe_allow_html=True)
-    for section, pages in PAGES.items():
-        st.markdown(f'<div class="section">{section}</div>', unsafe_allow_html=True)
-        for p in pages:
-            st.page_link(p, label=p.title)
-    st.markdown('<div class="gap"></div>', unsafe_allow_html=True)
-    st.markdown(f'<div class="credit">Data: <a href="{DATA_URL}">kaitoland on Kaggle</a>, from Wikipedia and Wikidata. '
-                f'<a href="{LICENSE_URL}">CC BY-SA 4.0</a>. Not affiliated with the Recording Academy.</div>',
-                unsafe_allow_html=True)
+
+def nav_links():
+    for p in ALL_PAGES:
+        label = SHORT.get(p.title, p.title)
+        if p.url_path == pg.url_path:
+            st.markdown(f'<span class="nav-active">{label}</span>', unsafe_allow_html=True)
+        else:
+            st.page_link(p, label=label)
+
+
+with st.container(key="topbar"):
+    brand, links, menu = st.columns([2, 7, 1], vertical_alignment="center")
+    brand.markdown('<div class="brand"><b>Grammy Insights</b><small>68 ceremonies · Data as of Nov 9, 2026</small></div>',
+                   unsafe_allow_html=True)
+    with links, st.container(key="navlinks", horizontal=True):
+        nav_links()
+    with menu, st.container(key="navmenu"):
+        with st.popover("Menu", use_container_width=True):
+            nav_links()
 
 PREV = None
 if pg.url_path not in ("about", "patterns"):
     N, C, era, PREV = apply_filters()
 pg.run()
+
+st.markdown(f'<footer class="credit">Data: <a href="{DATA_URL}">Grammy Awards dataset by kaitoland on Kaggle</a>, '
+            f'from Wikipedia and Wikidata. <a href="{LICENSE_URL}">CC BY-SA 4.0</a>. '
+            "Not affiliated with the Recording Academy.</footer>", unsafe_allow_html=True)
