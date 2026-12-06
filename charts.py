@@ -153,3 +153,25 @@ def actual_vs_chance(df, height=280):
                     hovertemplate="<b>%{x}</b><br>Expected by chance: %{y:.0%}<extra></extra>")
     fig.update_yaxes(tickformat=".0%", range=[0, 1])
     return _layout(fig, height, legend=True)
+
+
+COMPARE = ["#a8461f", "#2f6db5", "#b98315", "#8a4f9e"]
+
+
+def career_steps(people, measure, height=380):
+    fig = go.Figure()
+    for p in people:
+        years, values = p["years"], p[measure]
+        x = [years[0]] + years + [p["last"]]
+        y = [0] + values + [values[-1]]
+        fig.add_scatter(x=x, y=y, mode="lines", line=dict(color=p["color"], width=2.5, shape="hv"), name=p["name"],
+                        hovertemplate=f"<b>{p['name']}</b><br>%{{x}}: %{{y}} {measure} so far<extra></extra>")
+        fig.add_scatter(x=[p["last"]], y=[values[-1]], mode="markers+text", text=[values[-1]], textposition="top center",
+                        textfont=dict(size=12, color=INK), showlegend=False, hoverinfo="skip", cliponaxis=False,
+                        marker=dict(size=9, color=p["color"], line=dict(color="white", width=2)))
+    fig.update_xaxes(dtick=10, showgrid=False)
+    fig.update_yaxes(title=measure.capitalize(), rangemode="tozero")
+    fig = _layout(fig, height)
+    fig.update_layout(margin=dict(l=8, r=12, t=40, b=8), showlegend=True,
+                      legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom", font=dict(size=12, color=INK)))
+    return fig

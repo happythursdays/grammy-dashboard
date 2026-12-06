@@ -137,3 +137,19 @@ def category_leaders(credits, categories):
     out["category"] = out["category_id"].map(order["category"].str.replace("Best ", ""))
     out["rank"] = out["category_id"].map({c: i for i, c in enumerate(categories["category_id"])})
     return out.sort_values("rank")
+
+
+def career(credits, person_key):
+    rows = credits[credits["person_key"] == person_key].drop_duplicates("nomination_id")
+    by_year = rows.groupby("year").agg(nominations=("nomination_id", "size"), wins=("won", "sum")).cumsum()
+    wins_by_category = rows[rows["won"]].groupby("category").size()
+    return {
+        "years": list(by_year.index),
+        "nominations": list(by_year["nominations"]),
+        "wins": [int(w) for w in by_year["wins"]],
+        "first": int(rows["year"].min()),
+        "last": int(rows["year"].max()),
+        "first_win": int(rows.loc[rows["won"], "year"].min()) if rows["won"].any() else None,
+        "last_win": int(rows.loc[rows["won"], "year"].max()) if rows["won"].any() else None,
+        "best": wins_by_category.idxmax() if not wins_by_category.empty else "No wins yet",
+    }

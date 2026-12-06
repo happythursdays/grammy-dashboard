@@ -6,7 +6,7 @@ import streamlit as st
 
 import charts
 from data import (CREW_ROLES, GENERAL, PERFORMER_ROLES, ROLE_LABELS, aoty_by_genre, big_night, credits_per_album,
-                  category_leaders, general_sweeps, load, new_artist_later, newcomer_share, people_table)
+                  career, category_leaders, general_sweeps, load, new_artist_later, newcomer_share, people_table)
 
 DATA_URL = "https://www.kaggle.com/datasets/kaitoland/grammy-awards-nominations-winners-and-credits"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
@@ -18,7 +18,7 @@ noms, credits, ceremonies, categories = load()
 YEARS = sorted(noms["year"].unique())
 CATS = ["All"] + list(categories["category"])
 FIELDS = ["All", "General Field", "Genre album"]
-ERAS = ["All time"] + [f"{d}s" for d in range(2020, 1949, -10)]
+ERAS = ["All time"] + [f"{d}s" for d in range(2020, 1949, -10)] + ["Custom"]
 
 
 def choice_param(name, options):
@@ -55,10 +55,35 @@ def page_head(question, answer):
     st.markdown(f'<div class="question">{question}</div><div class="answer">{answer}</div>', unsafe_allow_html=True)
 
 
+def year_range(era, start, end):
+    if era == "All time":
+        return YEARS[0], YEARS[-1]
+    if era == "Custom":
+        return min(start, end), max(start, end)
+    first = int(era[:4])
+    return first, first + 9
+
+
+def period_label(era, start, end):
+    if era == "Custom":
+        return f"{start}–{end}" if start != end else str(start)
+    return era
+
+
+def year_param(name, default):
+    value = st.query_params.get(name, "")
+    return int(value) if value.isdigit() and int(value) in YEARS else default
+
+
 def toolbar():
     left, right = st.columns([3, 2], vertical_alignment="top")
     with left:
-        era = st.pills("Decade", ERAS, default=choice_param("era", ERAS), key="era") or "All time"
+        era = st.pills("Years", ERAS, default=choice_param("era", ERAS), key="era") or "All time"
+        start, end = YEARS[0], YEARS[-1]
+        if era == "Custom":
+            with st.container(key="custom-range", horizontal=True):
+                start = st.selectbox("From", YEARS, index=YEARS.index(year_param("from", 2010)), key="from")
+                end = st.selectbox("To", YEARS, index=YEARS.index(year_param("to", 2015)), key="to")
         st.markdown('<div class="hint">By the year each ceremony was held. A ceremony honors music released the year before.</div>',
                     unsafe_allow_html=True)
     with right, st.container(key="actions"):
@@ -67,17 +92,21 @@ def toolbar():
             with st.popover("Filters", use_container_width=True):
                 category = st.selectbox("Category", CATS, index=CATS.index(choice_param("cat", CATS)))
                 field = st.selectbox("Field", FIELDS, index=FIELDS.index(choice_param("field", FIELDS)))
-        st.query_params.update({"era": era, "cat": category, "field": field})
+        params = {"era": era, "cat": category, "field": field}
+        if era == "Custom":
+            params.update({"from": min(start, end), "to": max(start, end)})
+        st.query_params.clear()
+        st.query_params.update(params)
         with b:
             with st.popover("Share", use_container_width=True):
                 st.caption("This link opens the dashboard with your current filters.")
                 st.code(st.context.url + "?" + "&".join(f"{k}={quote(str(v))}" for k, v in st.query_params.items()),
                         language=None)
-    return era, category, field, c
+    return era, start, end, category, field, c
 
 
-def filtered(era, category, field):
-    n = noms if era == "All time" else noms[noms["year"] // 10 * 10 == int(era[:4])]
+def filtered(first, last, category, field):
+    n = noms[noms["year"].between(first, last)]
     if category != "All":
         n = n[n["category"] == category]
     if field != "All":
@@ -86,19 +115,21 @@ def filtered(era, category, field):
 
 
 def apply_filters():
-    era, category, field, dl_slot = toolbar()
-    n, c = filtered(era, category, field)
+    era, start, end, category, field, dl_slot = toolbar()
+    first, last = year_range(era, start, end)
+    n, c = filtered(first, last, category, field)
     previous = None
-    if era not in ("All time", "1950s"):
-        before = f"{int(era[:4]) - 10}s"
-        previous = (before, *filtered(before, category, field))
+    span = last - first + 1
+    if era != "All time" and first - span >= YEARS[0]:
+        before = f"{first - 10}s" if era != "Custom" else period_label("Custom", first - span, first - 1)
+        previous = (before, *filtered(first - span, first - 1, category, field))
     extra = [x for x in (category, field) if x != "All"]
     if extra:
         st.markdown('<div class="chips">' + "".join(f"<span>{x}</span>" for x in extra) + "</div>", unsafe_allow_html=True)
     with dl_slot:
         st.download_button("Download", n.drop(columns=["won", "year", "nominee"]).to_csv(index=False),
                            "grammy_nominations_filtered.csv", "text/csv", key="download", use_container_width=True)
-    return n, c, era, previous
+    return n, c, period_label(era, first, last), previous
 
 
 def change(now, before, label):
@@ -126,7 +157,7 @@ def empty_state(text):
 
 def overview():
     if N.empty:
-        return empty_state("No nominations match these filters. Pick another decade or set Category to All.")
+        return empty_state("No nominations match these filters. Pick other years or set Category to All.")
     people = people_table(C).sort_values(["wins", "nominations"], ascending=False)
     leaders = people[people["wins"] == people["wins"].max()]
     most_nom = people.sort_values("nominations", ascending=False).iloc[0]
@@ -164,9 +195,13 @@ def overview():
     plot(box, charts.columns(pd.to_datetime(per_year["ceremony_date"]), per_year["n"], "<b>%{x|%b %Y}</b><br>%{y} nominations",
                              labels=False, height=250))
     first, last = per_year.iloc[0], per_year.iloc[-1]
-    if last["n"] > first["n"]:
+    growth = last["n"] / first["n"]
+    if growth >= 1.5:
         takeaway(box, f"The {last['year']} ceremony had {last['n']} nominations in these categories, "
-                      f"{last['n'] / first['n']:.1f} times as many as the first ceremony shown ({first['year']}). More nominees means each one has a smaller chance of winning.")
+                      f"{growth:.1f} times as many as the first ceremony shown ({first['year']}). More nominees means each one has a smaller chance of winning.")
+    elif growth > 1:
+        takeaway(box, f"The field grew from {first['n']} nominations in {first['year']} to {last['n']} in {last['year']}. "
+                      "More nominees means each one has a slightly smaller chance of winning.")
 
     a, b = st.columns([1, 1])
     with a:
@@ -190,7 +225,7 @@ def overview():
                           "1991 and 2005, which is why the field roughly doubled.")
         else:
             leaders = category_leaders(C, categories)
-            box = card("leaders", f"Top winner in each category, {era}", "The performer with the most wins in each award this decade, or the latest winner if nobody won twice.")
+            box = card("leaders", f"Top winner in each category, {era}", "The performer with the most wins in each award in these years, or the latest winner if nobody won twice.")
             rows = []
             latest = N[N["won"]].sort_values("year").groupby("category_id")["performing_artists"].last()
             for _, r in leaders.iterrows():
@@ -200,13 +235,13 @@ def overview():
                 else:
                     rows.append(f'<div class="sweep"><span class="n none">1</span><span class="muted">No repeat winner. '
                                 f'Latest: {latest.get(r["category_id"], "")}</span><small>{r["category"]}</small></div>')
-            box.markdown("".join(rows) or "No winners in this decade.", unsafe_allow_html=True)
+            box.markdown("".join(rows) or "No winners in these years.", unsafe_allow_html=True)
             repeat = leaders[leaders["wins"] > 1]
             if repeat.empty:
-                takeaway(box, "No performer won the same award twice this decade. Every category went to someone new each year.")
+                takeaway(box, "No performer won the same award twice in these years. Every category went to someone new each time.")
             else:
                 top = repeat.sort_values("wins", ascending=False).iloc[0]
-                takeaway(box, f"{len(repeat)} of {len(leaders)} categories had a repeat winner this decade. The strongest hold was "
+                takeaway(box, f"{len(repeat)} of {len(leaders)} categories had a repeat winner in these years. The strongest hold was "
                               f"{' and '.join(top['names'][:2])} in {top['category']}, with {top['wins']} wins.")
 
 
@@ -245,7 +280,7 @@ def big_four():
         box = card("bf-sweeps", "Same-night sweeps", "Number of Big Four awards won in one night.")
         rows = [f'<div class="sweep"><span class="n">{r["awards"]}</span><b>{r["person"]}</b> · {r["year"]}'
                 f'<small>{r["categories"]}</small></div>' for _, r in sweeps.iterrows()]
-        box.markdown("".join(rows[:6]) or "No sweeps in this decade.", unsafe_allow_html=True)
+        box.markdown("".join(rows[:6]) or "No sweeps in these years.", unsafe_allow_html=True)
         if not sweeps.empty and era == "All time":
             recent = int((sweeps["year"] >= 2000).sum())
             takeaway(box, f"{recent} of the {len(sweeps)} sweeps happened in 2000 or later, even though the Big Four "
@@ -274,7 +309,7 @@ def behind_the_scenes():
                                 key="role", label_visibility="collapsed") or "engineer/mixer"
     table = people_table(C, [role]).sort_values(["wins", "nominations"], ascending=False)
     if table.empty:
-        return empty_state("No credits for this role with these filters. Try another role or another decade.")
+        return empty_state("No credits for this role with these filters. Try another role or other years.")
     per = credits_per_album(C)
     most = table.sort_values("nominations", ascending=False).iloc[0]
     best = table.iloc[0]
@@ -320,11 +355,11 @@ def behind_the_scenes():
                 box.caption(CREDIT_RULE_NOTE)
 
     with st.expander(f"See all {len(table):,} {ROLE_LABELS[role].lower()}"):
-        t = table.assign(rate=table["wins"] / table["nominations"])
+        t = table.assign(rate=(100 * table["wins"] / table["nominations"]).round())
         st.dataframe(t[["person", "nominations", "wins", "rate", "first_year", "last_year"]], hide_index=True,
                      use_container_width=True, height=360,
                      column_config={"person": "Name", "nominations": "Nominations", "wins": "Wins",
-                                    "rate": st.column_config.ProgressColumn("Win rate", format="percent", min_value=0, max_value=1),
+                                    "rate": st.column_config.ProgressColumn("Win rate", format="%d%%", min_value=0, max_value=100),
                                     "first_year": st.column_config.NumberColumn("First", format="%d"),
                                     "last_year": st.column_config.NumberColumn("Latest", format="%d")})
 
@@ -333,7 +368,7 @@ def never_won():
     group = st.segmented_control("Show", ["Performers", "Behind the scenes"], default="Performers", key="nw-group") or "Performers"
     table = people_table(C, PERFORMER_ROLES if group == "Performers" else CREW_ROLES)
     if table.empty:
-        return empty_state("No names match these filters. Try another decade.")
+        return empty_state("No names match these filters. Try other years.")
     zero = table[table["wins"] == 0].sort_values(["nominations", "last_year"], ascending=False)
     waited = table.dropna(subset=["first_win"]).copy()
     waited["first_win"] = waited["first_win"].astype(int)
@@ -341,7 +376,7 @@ def never_won():
     waited = waited[waited["wait"] > 0].sort_values(["wait", "nominations"], ascending=False)
     first_try = int((table["first_win"] == table["first_year"]).sum())
     if zero.empty or waited.empty:
-        return empty_state("Not enough names in this decade to compare. Try another decade.")
+        return empty_state("Not enough names in these years to compare. Try a wider range.")
     z, w = zero.iloc[0], waited.iloc[0]
 
     page_head("Who keeps missing out?",
@@ -425,6 +460,66 @@ def plain(text):
 RESULT_LABELS = {"won": "Won", "nominated": "Nominated", "won_revoked": "Won, later revoked", "withdrawn": "Withdrawn"}
 
 
+def compare():
+    page_head("How do they compare?", "Pick up to four names to see their careers side by side, across all 68 ceremonies.")
+    everyone = people_table(credits)
+    everyone = everyone[everyone["nominations"] >= 2].sort_values("nominations", ascending=False)
+    labels = dict(zip(everyone["person_key"], everyone["person"]))
+    by_name = dict(zip(everyone["person"], everyone["person_key"]))
+    starters = [by_name[n] for n in ["U2", "Adele", "Billie Eilish", "Taylor Swift"] if n in by_name]
+
+    picked = st.multiselect("Pick up to 4 names: performers, producers, engineers or songwriters", list(labels),
+                            default=starters, max_selections=4, format_func=labels.get, key="compare-people",
+                            placeholder="Type a name")
+    if not picked:
+        return empty_state("Type a name above to start comparing. Anyone with two or more nominations is listed.")
+
+    colors = st.session_state.setdefault("compare-colors", {})
+    for key in list(colors):
+        if key not in picked:
+            del colors[key]
+    for key in picked:
+        if key not in colors:
+            colors[key] = next(c for c in charts.COMPARE if c not in colors.values())
+
+    people = [dict(career(credits, key), name=labels[key], color=colors[key]) for key in picked]
+    winners = [p for p in people if p["first_win"]]
+    if len(winners) >= 2:
+        pace = sorted(winners, key=lambda p: p["wins"][-1] / (p["last_win"] - p["first"] + 1), reverse=True)
+        fast, slow = pace[0], pace[-1]
+        answer = (f"{fast['name']} reached {fast['wins'][-1]} wins in {fast['last_win'] - fast['first']} years. "
+                  f"{slow['name']} took {slow['last_win'] - slow['first']} years to reach {slow['wins'][-1]}.")
+    elif len(people) == 1:
+        p = people[0]
+        answer = f"{p['name']} has {p['wins'][-1]} wins from {p['nominations'][-1]} nominations since {p['first']}."
+    else:
+        answer = "Add another name with at least one win to compare how fast they got there."
+    st.markdown(f'<div class="answer">{answer}</div>', unsafe_allow_html=True)
+
+    measure = st.segmented_control("Show", ["Wins", "Nominations"], default="Wins", key="compare-measure") or "Wins"
+    box = card("compare-chart", f"{measure} over the years",
+               f"Each line steps up when that person gets {'a win' if measure == 'Wins' else 'a nomination'}. "
+               "Lines run from their first to their latest nomination.")
+    plot(box, charts.career_steps(people, measure.lower()))
+
+    table = [{"Name": p["name"], "Nominations": p["nominations"][-1], "Wins": p["wins"][-1],
+              "Win rate": round(100 * p["wins"][-1] / p["nominations"][-1]), "First nominated": str(p["first"]),
+              "Latest": str(p["last"]), "Most wins in": p["best"]} for p in people]
+    box = card("compare-table", "Side by side")
+    box.dataframe(table, hide_index=True, use_container_width=True,
+                  column_config={"Win rate": st.column_config.ProgressColumn("Win rate", format="%d%%", min_value=0, max_value=100),
+                                 "First nominated": st.column_config.TextColumn("First nominated", width="small"),
+                                 "Latest": st.column_config.TextColumn("Latest", width="small")})
+    if len(people) > 1:
+        best = max(people, key=lambda p: p["wins"][-1] / p["nominations"][-1])
+        most = max(people, key=lambda p: p["nominations"][-1])
+        text = f"{best['name']} has the best win rate here ({best['wins'][-1] / best['nominations'][-1]:.0%})."
+        if most is not best:
+            text += (f" {most['name']} has the most nominations ({most['nominations'][-1]}) and turned "
+                     f"{most['wins'][-1] / most['nominations'][-1]:.0%} of them into wins.")
+        takeaway(box, text)
+
+
 def explore():
     page_head("Explore every nomination", "Search by title or name, or show only the winners. The filters at the top still apply.")
     search_col, result_col = st.columns([3, 2], vertical_alignment="bottom")
@@ -491,6 +586,7 @@ PAGES = {
         st.Page(big_four, title="The Big Four", url_path="big-four"),
         st.Page(behind_the_scenes, title="Behind the scenes", url_path="behind-the-scenes"),
         st.Page(never_won, title="Still waiting", url_path="still-waiting"),
+        st.Page(compare, title="Compare", url_path="compare"),
         st.Page(patterns, title="What the data says", url_path="patterns"),
     ],
     "Data": [
@@ -523,7 +619,7 @@ with st.container(key="topbar"):
             nav_links()
 
 PREV = None
-if pg.url_path not in ("about", "patterns"):
+if pg.url_path not in ("about", "patterns", "compare"):
     N, C, era, PREV = apply_filters()
 pg.run()
 
