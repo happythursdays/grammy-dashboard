@@ -62,9 +62,13 @@ def people_table(credits, roles=None):
 
 def credits_per_album(credits):
     aoty = credits[credits["category_id"] == "AOTY"]
-    per = aoty.groupby(["nomination_id", "year"]).size().rename("people").reset_index()
-    per["decade"] = (per["year"] // 10 * 10).astype(str) + "s"
-    return per.groupby("decade", as_index=False)["people"].median()
+    per = aoty.groupby(["nomination_id", "work_title", "year"]).size().rename("people").reset_index()
+    if per["year"].nunique() == 1:
+        return per.rename(columns={"work_title": "period"}).sort_values("people", ascending=False)[["period", "people"]]
+    per["period"] = (per["year"] // 10 * 10).astype(str) + "s"
+    if per["period"].nunique() == 1:
+        per["period"] = per["year"].astype(str)
+    return per.groupby("period", as_index=False)["people"].median()
 
 
 def general_sweeps(credits):

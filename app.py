@@ -178,7 +178,8 @@ def overview():
     so_far = f" ({held} ceremonies so far)" if era == "2020s" else ""
     kpi_strip([
         ("Nominations", f"{len(N):,}", (change(per_ceremony(N), per_ceremony(PN), label) if PREV else "")
-         + f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average{so_far}", charts.sparkline(per_year["n"])),
+         + (f"<b>{last}</b> at the latest ceremony, vs <b>{avg:.0f}</b> on average{so_far}" if held > 1
+            else f"Across {N['category_id'].nunique()} categories"), charts.sparkline(per_year["n"])),
         ("Awards given", f"{int(N['won'].sum()):,}",
          (change(per_ceremony(N, "won"), per_ceremony(PN, "won"), label) if PREV else "")
          + f"Win rate <b>{N['won'].mean():.0%}</b> of nominations", charts.sparkline(per_year["w"])),
@@ -190,18 +191,28 @@ def overview():
     if N["ceremony_number"].isin([64, 65]).any():
         st.caption(CREDIT_RULE_NOTE)
 
-    box = card("per-year", "Nominations per ceremony",
-               "The field grows when genre awards are added (1990s) and the Big Four take more nominees (2019 on).")
-    plot(box, charts.columns(pd.to_datetime(per_year["ceremony_date"]), per_year["n"], "<b>%{x|%b %Y}</b><br>%{y} nominations",
-                             labels=False, height=250))
-    first, last = per_year.iloc[0], per_year.iloc[-1]
-    growth = last["n"] / first["n"]
-    if growth >= 1.5:
-        takeaway(box, f"The {last['year']} ceremony had {last['n']} nominations in these categories, "
-                      f"{growth:.1f} times as many as the first ceremony shown ({first['year']}). More nominees means each one has a smaller chance of winning.")
-    elif growth > 1:
-        takeaway(box, f"The field grew from {first['n']} nominations in {first['year']} to {last['n']} in {last['year']}. "
-                      "More nominees means each one has a slightly smaller chance of winning.")
+    if held == 1:
+        per_cat = N.groupby("category").size().rename("n").reset_index().sort_values("n", ascending=False)
+        per_cat["category"] = per_cat["category"].str.replace("Best ", "")
+        box = card("per-year", f"Nominations by category, {era}",
+                   "How many nominees each award had at this ceremony.")
+        plot(box, charts.hbar(per_cat, "category", "n", "<b>%{y}</b><br>%{x} nominations", top=len(per_cat)))
+        biggest = per_cat.iloc[0]
+        takeaway(box, f"{biggest['category']} had the most nominees ({biggest['n']}). "
+                      "More nominees means each one has a smaller chance of winning.")
+    else:
+        box = card("per-year", "Nominations per ceremony",
+                   "The field grows when genre awards are added (1990s) and the Big Four take more nominees (2019 on).")
+        plot(box, charts.columns(pd.to_datetime(per_year["ceremony_date"]), per_year["n"], "<b>%{x|%b %Y}</b><br>%{y} nominations",
+                                 labels=False, height=250))
+        first, last = per_year.iloc[0], per_year.iloc[-1]
+        growth = last["n"] / first["n"]
+        if growth >= 1.5:
+            takeaway(box, f"The {last['year']} ceremony had {last['n']} nominations in these categories, "
+                          f"{growth:.1f} times as many as the first ceremony shown ({first['year']}). More nominees means each one has a smaller chance of winning.")
+        elif growth > 1:
+            takeaway(box, f"The field grew from {first['n']} nominations in {first['year']} to {last['n']} in {last['year']}. "
+                          "More nominees means each one has a slightly smaller chance of winning.")
 
     a, b = st.columns([1, 1])
     with a:
@@ -233,11 +244,14 @@ def overview():
                     names = " and ".join(r["names"][:2]) + (f" +{len(r['names']) - 2} more" if len(r["names"]) > 2 else "")
                     rows.append(f'<div class="sweep"><span class="n">{r["wins"]}</span><b>{names}</b><small>{r["category"]}</small></div>')
                 else:
-                    rows.append(f'<div class="sweep"><span class="n none">1</span><span class="muted">No repeat winner. '
-                                f'Latest: {latest.get(r["category_id"], "")}</span><small>{r["category"]}</small></div>')
+                    note = "" if held == 1 else "No repeat winner. Latest: "
+                    rows.append(f'<div class="sweep"><span class="n none">1</span><span class="muted">{note}'
+                                f'{latest.get(r["category_id"], "")}</span><small>{r["category"]}</small></div>')
             box.markdown("".join(rows) or "No winners in these years.", unsafe_allow_html=True)
             repeat = leaders[leaders["wins"] > 1]
-            if repeat.empty:
+            if held == 1:
+                takeaway(box, f"{len(leaders)} awards went to {leaders['names'].explode().nunique()} different performers at this ceremony.")
+            elif repeat.empty:
                 takeaway(box, "No performer won the same award twice in these years. Every category went to someone new each time.")
             else:
                 top = repeat.sort_values("wins", ascending=False).iloc[0]
@@ -265,7 +279,10 @@ def big_four():
          + f"From <b>{len(gf):,}</b> nominations", ""),
         ("Same-night sweeps", len(sweeps), "Three or more Big Four wins in one night", ""),
         ("Most Big Four wins", top["person"], f"<b>{top['wins']}</b> of {top['nominations']} nominations", ""),
-        ("Nominees per category", f"{size.iloc[-1]:.0f}", f"Up from <b>{size.iloc[0]:.0f}</b> at the first ceremony shown",
+        ("Nominees per category", f"{size.iloc[-1]:.0f}",
+         f"Up from <b>{size.iloc[0]:.0f}</b> at the first ceremony shown" if size.iloc[-1] > size.iloc[0] else
+         "Same as at the first ceremony shown" if len(size) > 1 and size.iloc[-1] == size.iloc[0] else
+         f"Down from <b>{size.iloc[0]:.0f}</b> at the first ceremony shown" if len(size) > 1 else "At this ceremony",
          charts.sparkline(size)),
     ])
 
@@ -311,6 +328,7 @@ def behind_the_scenes():
     if table.empty:
         return empty_state("No credits for this role with these filters. Try another role or other years.")
     per = credits_per_album(C)
+    one_year = C["year"].nunique() == 1
     most = table.sort_values("nominations", ascending=False).iloc[0]
     best = table.iloc[0]
 
@@ -331,9 +349,10 @@ def behind_the_scenes():
         ("Most nominated", most["person"], f"<b>{most['nominations']}</b> nominations, {most['wins']} wins", ""),
         second,
         (f"{ROLE_LABELS[role]} credited", f"{len(table):,}", f"<b>{(table['wins'] > 0).sum():,}</b> have won at least once", ""),
-        ("Names per album nominee", int(per["people"].iloc[-1]) if not per.empty else "–",
-         f"Median in the {per['decade'].iloc[-1]}, vs <b>{per['people'].iloc[0]:.0f}</b> in the {per['decade'].iloc[0]}"
-         if not per.empty else "", charts.sparkline(per["people"]) if not per.empty else ""),
+        ("Names per album nominee", "–" if per.empty else int(per["people"].median() if one_year else per["people"].iloc[-1]),
+         "" if per.empty else f"Median across {len(per)} Album of the Year nominees" if one_year else
+         f"Median {period(per['period'].iloc[-1])}, vs <b>{per['people'].iloc[0]:.0f}</b> {period(per['period'].iloc[0])}",
+         "" if per.empty or one_year else charts.sparkline(per["people"])),
     ])
 
     a, b = st.columns([3, 2])
@@ -344,15 +363,24 @@ def behind_the_scenes():
         takeaway(box, f"{never:.0%} of credited {ROLE_LABELS[role].lower()} have never won in these categories. "
                       "A few names collect most of the awards.")
     with b:
-        box = card("bts-album", "More names on every album",
-                   "Median people credited per Album of the Year nominee. Bigger teams and credit rule changes both play a part.")
-        if not per.empty:
-            plot(box, charts.columns(per["decade"], per["people"].round(0), "<b>%{x}</b><br>Median %{y:.0f} names", height=300))
-            if len(per) > 1:
-                takeaway(box, f"An album nominee in the {per['decade'].iloc[-1]} credits a median of {per['people'].iloc[-1]:.0f} people, "
-                              f"against {per['people'].iloc[0]:.0f} in the {per['decade'].iloc[0]}. Album of the Year is now a team award.")
-            if C["ceremony_number"].isin([64, 65]).any():
-                box.caption(CREDIT_RULE_NOTE)
+        if one_year:
+            box = card("bts-album", "Names on each album", "People credited on each Album of the Year nominee at this ceremony.")
+            if not per.empty:
+                plot(box, charts.hbar(per, "period", "people", "<b>%{y}</b><br>%{x} names", top=len(per)))
+                takeaway(box, f"{per['period'].iloc[0]} credits the most people ({per['people'].iloc[0]}), "
+                              f"against {per['people'].iloc[-1]} for {per['period'].iloc[-1]}.")
+        else:
+            grew = len(per) > 1 and per["people"].iloc[-1] >= 1.5 * per["people"].iloc[0]
+            box = card("bts-album", "More names on every album" if grew else "Names per album",
+                       "Median people credited per Album of the Year nominee. Bigger teams and credit rule changes both play a part.")
+            if not per.empty:
+                plot(box, charts.columns(per["period"], per["people"].round(0), "<b>%{x}</b><br>Median %{y:.0f} names", height=300))
+                if len(per) > 1:
+                    takeaway(box, f"An album nominee {period(per['period'].iloc[-1])} credits a median of {per['people'].iloc[-1]:.0f} people, "
+                                  f"against {per['people'].iloc[0]:.0f} {period(per['period'].iloc[0])}."
+                                  + (" Album of the Year is now a team award." if grew else ""))
+        if C["ceremony_number"].isin([64, 65]).any():
+            box.caption(CREDIT_RULE_NOTE)
 
     with st.expander(f"See all {len(table):,} {ROLE_LABELS[role].lower()}"):
         t = table.assign(rate=(100 * table["wins"] / table["nominations"]).round())
@@ -450,6 +478,10 @@ def patterns():
         takeaway(box, f"Up to three nominations, performers win about as often as chance predicts. Nominated in all four, "
                       f"they won at least one {four['actual']:.0%} of the time against {four['chance']:.0%} by chance. "
                       f"That's only {int(four['nights'])} cases, so treat it as a hint, not a rule.")
+
+
+def period(p):
+    return f"in the {p}" if p.endswith("s") else f"in {p}"
 
 
 def plain(text):
