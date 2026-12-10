@@ -105,7 +105,7 @@ button[data-variant="pills"][aria-checked="true"] span, button[data-variant="pil
 footer.credit { display: block; border-top: 1px solid #e3d8c8; margin-top: 2rem; padding-top: .8rem; font-size: .75rem; color: #7a6c5d; }
 footer.credit a { color: #5c1f0e; }
 
-@media (max-width: 1180px) {
+@media (max-width: 1300px) {
   [class*="st-key-navlinks"] { display: none; }
   [class*="st-key-navmenu"] { display: block; }
   [class*="st-key-topbar"] [data-testid="stColumn"]:nth-child(2) { display: none; }
